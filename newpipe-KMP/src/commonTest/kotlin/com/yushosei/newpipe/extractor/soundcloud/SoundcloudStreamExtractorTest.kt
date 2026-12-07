@@ -1,6 +1,7 @@
 package com.yushosei.newpipe.extractor.soundcloud
 
 import com.yushosei.newpipe.extractor.NewPipe
+import com.yushosei.newpipe.extractor.MediaFormat
 import com.yushosei.newpipe.extractor.ServiceList
 import com.yushosei.newpipe.extractor.downloader.Downloader
 import com.yushosei.newpipe.extractor.downloader.Request
@@ -8,6 +9,7 @@ import com.yushosei.newpipe.extractor.downloader.Response
 import com.yushosei.newpipe.extractor.exceptions.ExtractionException
 import com.yushosei.newpipe.extractor.soundcloud.extractors.SoundcloudStreamExtractor
 import com.yushosei.newpipe.extractor.soundcloud.linkHandler.SoundcloudStreamLinkHandlerFactory
+import com.yushosei.newpipe.extractor.stream.DeliveryMethod
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -15,6 +17,37 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 class SoundcloudStreamExtractorTest {
+    @Test
+    fun audioStreamsPreserveAac96BitrateForMp4AndPlaylistMimeTypes() = runBlocking {
+        for (mimeType in listOf("audio/mp4", "audio/mpegurl")) {
+            SoundcloudParsingHelper.invalidateClientIdCache()
+            val transcoding = AAC_160K_TRANSCODING
+                .replace("aac_160k", "aac_96k")
+                .replace("audio/mp4", mimeType)
+            val downloader = FakeSoundcloudDownloader(
+                trackPageHtml = trackPageHtml(FRESH_CLIENT_ID, listOf(transcoding)),
+                resolveBody = trackBody(listOf(transcoding)),
+                endpointHandlers = mapOf(
+                    AAC_160K_ENDPOINT to { requestUrl ->
+                        jsonResponse(requestUrl, 200, AAC_160K_RESPONSE.replace("aac_160k", "aac_96k"))
+                    }
+                )
+            )
+            NewPipe.init(downloader)
+
+            val stream = createExtractor().run {
+                fetchPage()
+                audioStreams().single()
+            }
+
+            assertEquals("aac_96k", stream.id)
+            assertEquals(MediaFormat.M4A, stream.format)
+            assertEquals(96, stream.averageBitrate)
+            assertEquals(DeliveryMethod.HLS, stream.deliveryMethod)
+        }
+        SoundcloudParsingHelper.invalidateClientIdCache()
+    }
+
     @Test
     fun audioStreamsUseTrackHydrationClientIdAndAreNotEmpty() = runBlocking {
         SoundcloudParsingHelper.invalidateClientIdCache()

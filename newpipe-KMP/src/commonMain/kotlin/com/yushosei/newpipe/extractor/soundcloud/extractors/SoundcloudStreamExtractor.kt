@@ -263,6 +263,12 @@ class SoundcloudStreamExtractor(
         val normalizedMimeType = context.mimeType.lowercase()
 
         return when {
+            normalizedPreset.contains("aac_96k") -> {
+                builder.setMediaFormat(MediaFormat.M4A)
+                builder.setAverageBitrate(96)
+                true
+            }
+
             normalizedPreset.contains("aac_160k") || normalizedMimeType.contains("audio/mp4") -> {
                 builder.setMediaFormat(MediaFormat.M4A)
                 builder.setAverageBitrate(160)

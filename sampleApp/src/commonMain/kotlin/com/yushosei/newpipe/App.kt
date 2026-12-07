@@ -12,10 +12,10 @@ import com.yushosei.newpipe.player.playerModule
 import com.yushosei.newpipe.presentation.di.presentationModules
 import com.yushosei.newpipe.presentation.ui.main.MainScreen
 import com.yushosei.newpipe.util.DefaultDownloaderImpl
-import org.jetbrains.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.Preview
 import org.koin.compose.KoinApplication
-import org.koin.compose.KoinContext
 import org.koin.dsl.KoinAppDeclaration
+import org.koin.dsl.koinConfiguration
 import org.koin.mp.KoinPlatformTools
 
 @Composable
@@ -37,7 +37,7 @@ fun AppDI(
 ) {
     if (KoinPlatformTools.defaultContext().getOrNull() == null) {
         KoinApplication(
-            application = {
+            configuration = koinConfiguration {
                 appDeclaration()
 
                 val baseModules = presentationModules + playerModule
@@ -46,9 +46,7 @@ fun AppDI(
             content = content
         )
     } else {
-        KoinContext {
-            content()
-        }
+        content()
     }
 }
 

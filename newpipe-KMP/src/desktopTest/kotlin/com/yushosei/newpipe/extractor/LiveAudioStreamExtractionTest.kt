@@ -9,6 +9,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -21,6 +22,16 @@ import kotlin.test.assertTrue
  * These tests are skipped by default so normal builds do not depend on external services.
  */
 class LiveAudioStreamExtractionTest {
+    @Test
+    fun youtubeSearchPaginationAndSuggestionsWork() = runLiveTest {
+        verifySearch(ServiceList.YouTube.serviceId, "videos")
+    }
+
+    @Test
+    fun soundcloudSearchPaginationAndSuggestionsWork() = runLiveTest {
+        verifySearch(ServiceList.SoundCloud.serviceId, "tracks")
+    }
+
     @Test
     fun youtubeAudioStreamIsExtractedAndReachable() = runLiveTest {
         verifyAudioExtraction(
@@ -38,7 +49,7 @@ class LiveAudioStreamExtractionTest {
     }
 
     @Test
-    fun youtubeProgressiveVideoStreamIsExtractedAndReachable() = runLiveTest {
+    fun youtubeVideoStreamsOrHlsAreExtractedAndReachable() = runLiveTest {
         val downloader = DefaultDownloaderImpl.initDefault()
         NewPipe.init(downloader)
         ExtractorHelper.clearCache()
@@ -50,7 +61,10 @@ class LiveAudioStreamExtractionTest {
             forceLoad = true
         )
 
-        assertTrue(info.videoStreams.isNotEmpty(), "No progressive video streams extracted for $url")
+        assertTrue(
+            info.videoStreams.isNotEmpty() || info.hlsUrl.isNotEmpty(),
+            "Neither progressive video streams nor HLS was extracted for $url"
+        )
         assertTrue(info.videoOnlyStreams.isNotEmpty(), "No video-only streams extracted for $url")
 
         val progressiveResults = info.videoStreams.map { stream ->
@@ -76,31 +90,52 @@ class LiveAudioStreamExtractionTest {
             )
         }
 
-        assertTrue(
-            progressiveResults.any { (_, result) -> result.isVideoResponse },
-            "Extracted ${info.videoStreams.size} progressive video streams, but none was reachable"
-        )
+        if (progressiveResults.isEmpty()) {
+            val manifest = downloader.get(info.hlsUrl)
+            assertTrue(manifest.responseCode() in 200..299, "HLS manifest is not reachable")
+            assertTrue(manifest.responseBody().trimStart().startsWith("#EXTM3U"), "Invalid HLS manifest")
+            println("YouTube supplied HLS instead of progressive video")
+        } else {
+            assertTrue(
+                progressiveResults.any { (_, result) -> result.isVideoResponse },
+                "Extracted ${info.videoStreams.size} progressive video streams, but none was reachable"
+            )
+        }
         assertTrue(
             videoOnlyResults.any { (_, result) -> result.isVideoResponse },
             "Extracted ${info.videoOnlyStreams.size} video-only streams, but none was reachable"
         )
 
-        val progressiveMp4 = progressiveResults.first { (stream, result) ->
+        val progressiveMp4 = progressiveResults.firstOrNull { (stream, result) ->
             stream.format == MediaFormat.MPEG_4 && result.isVideoResponse
-        }.first
-        val downloadedVideo = download(progressiveMp4.content)
-        assertTrue(downloadedVideo.size > 100_000, "Downloaded MP4 is unexpectedly small")
-        assertEquals("ftyp", downloadedVideo.copyOfRange(4, 8).decodeToString())
-        assertTrue(downloadedVideo.containsAscii("moov"), "Downloaded MP4 has no moov atom")
-        assertTrue(downloadedVideo.containsAscii("mdat"), "Downloaded MP4 has no mdat atom")
-        println(
-            "downloaded progressive MP4 bytes=${downloadedVideo.size}, " +
-                    "atoms=ftyp/moov/mdat"
-        )
+        }?.first
+        if (progressiveMp4 != null) {
+            val downloadedVideo = download(progressiveMp4.content)
+            assertTrue(downloadedVideo.size > 100_000, "Downloaded MP4 is unexpectedly small")
+            assertEquals("ftyp", downloadedVideo.copyOfRange(4, 8).decodeToString())
+            assertTrue(downloadedVideo.containsAscii("moov"), "Downloaded MP4 has no moov atom")
+            assertTrue(downloadedVideo.containsAscii("mdat"), "Downloaded MP4 has no mdat atom")
+            println("downloaded progressive MP4 bytes=${downloadedVideo.size}, atoms=ftyp/moov/mdat")
+        }
+    }
+
+    private suspend fun verifySearch(serviceId: Int, filter: String) {
+        NewPipe.init(DefaultDownloaderImpl.initDefault())
+        ExtractorHelper.clearCache()
+        val query = "music"
+        val search = ExtractorHelper.searchFor(serviceId, query, listOf(filter), "")
+        assertTrue(search.relatedItems.isNotEmpty(), "No search results for service $serviceId")
+        val nextPage = search.nextPage
+        assertTrue(nextPage != null, "No continuation page for service $serviceId")
+        val more = ExtractorHelper.getMoreSearchItems(serviceId, query, listOf(filter), "", nextPage)
+        assertTrue(more.items.isNotEmpty(), "No continuation results for service $serviceId")
+        val suggestions = ExtractorHelper.suggestionsFor(serviceId, query)
+        assertTrue(suggestions.isNotEmpty(), "No suggestions for service $serviceId")
+        println("service=$serviceId search=${search.relatedItems.size} more=${more.items.size} suggestions=${suggestions.size}")
     }
 
     private fun runLiveTest(block: suspend () -> Unit) {
-        if (System.getProperty(LIVE_TEST_PROPERTY) != "true") return
+        assumeTrue("Enable with -D$LIVE_TEST_PROPERTY=true", System.getProperty(LIVE_TEST_PROPERTY) == "true")
         runBlocking { block() }
     }
 

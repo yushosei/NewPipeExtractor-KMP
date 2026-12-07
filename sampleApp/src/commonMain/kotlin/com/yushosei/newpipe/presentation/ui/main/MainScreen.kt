@@ -25,7 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -70,12 +70,14 @@ import com.yushosei.newpipe.player.VideoPlayer
 import com.yushosei.newpipe.presentation.ui.component.CoverImage
 import com.yushosei.newpipe.presentation.ui.component.SearchTextField
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.compose.koinInject
 
+@OptIn(FlowPreview::class)
 @Composable
 fun MainScreen(
     viewModel: SearchViewModel = koinViewModel(),
@@ -466,7 +468,7 @@ private fun SuggestionItem(
             )
         }
 
-        Divider(
+        HorizontalDivider(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)

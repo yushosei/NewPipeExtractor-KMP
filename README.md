@@ -2,6 +2,43 @@
 
 This repository is a Compose Multiplatform-compatible adaptation of the [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor). The migration started from `v0.24.5` and includes selected service-compatibility fixes from newer upstream versions. It is intended for extracting YouTube and SoundCloud content within Kotlin Multiplatform projects.
 
+Version 2.0.0 includes the visionOS player-client flow, WEB client-version extraction
+from `sw.js_data`, and SoundCloud AAC 96 kbps support from upstream `v0.27.1`.
+The visionOS client is used for YouTube requests on every platform; it does not require an Apple device.
+
+## Development requirements
+
+| Component | Version |
+| --- | --- |
+| Kotlin / Compose compiler | 2.4.21 |
+| Compose Multiplatform | 1.12.2 |
+| Android Gradle Plugin | 9.3.1 |
+| Gradle wrapper | 9.9.3 |
+| Build JDK | 17 or 21; JVM toolchain targets 17 |
+| Android compile SDK | 37.1; minimum Android API 24 |
+
+Compose 1.12.2 keeps the Skiko 0.150 line used by stable Coil 3.6.3. Moving to Compose
+1.13 requires checking Coil's Skiko compatibility first. Kotlin 2.4.21 also retains the
+core library's deprecated `macosX64` target, which Kotlin 2.5 rejects.
+
+- `newpipe-KMP` is the extraction library and has no Compose dependency. It retains Android,
+  JVM desktop, Wasm, iOS ARM64, ARM64 and x86_64 iOS simulators,
+  watchOS ARM64 and ARM64 simulator, and macOS ARM64/x86_64 library targets.
+- `sampleApp` contains the shared Compose UI and platform player implementations. Its iOS
+  targets are `iosArm64` and `iosSimulatorArm64`, since recent Compose versions no longer
+  publish `iosX64` artifacts.
+- `androidApp` is the Android launcher, application configuration, and resources. This uses
+  AGP 9's built-in Kotlin support; the shared modules use the Android-KMP library plugin.
+
+Build the Android sample with `./gradlew :androidApp:assembleDebug` and run the desktop sample
+with `./gradlew :sampleApp:run`. Use a compatible Xcode installation for Apple targets;
+the [Kotlin compatibility table](https://kotlinlang.org/docs/multiplatform/multiplatform-compatibility-guide.html)
+lists Xcode 26.4 for Kotlin 2.4.21. Kotlin's Wasm dependency lock is stored in
+`kotlin-js-store/wasm/yarn.lock`.
+
+This toolchain raises the Kotlin baseline of newly built library artifacts. Existing 1.3.0
+releases keep their original requirements; verify consumers before publishing a new release.
+
 ---
 
 ## 📌 Overview
@@ -22,7 +59,7 @@ This repository is a Compose Multiplatform-compatible adaptation of the [NewPipe
 ### 1. Add Dependency
 
 ```kotlin
-implementation("io.github.yushosei:newpipe-extractor-kmp:1.3.0")
+implementation("io.github.yushosei:newpipe-extractor-kmp:2.0.0")
 ```
 
 ### 2. Initialization
@@ -85,7 +122,7 @@ https://github.com/user-attachments/assets/35e628ea-50ad-4cba-a970-7e5cb4705823
 
 
 
-> ✅ The sample supports **audio and video playback modes**. YouTube uses progressive video streams with embedded audio, while SoundCloud remains audio-only.
+> ✅ The sample supports **audio and video playback modes**. YouTube uses progressive video streams when available and falls back to HLS; SoundCloud remains audio-only.
 > Platform video surfaces are implemented for Android (Media3), iOS (AVPlayer), desktop (VLCJ), and Wasm (HTML video).
 > All core logic is written in **pure Kotlin**, making it platform-independent and theoretically usable across **desktop and web environments** too.  
 >  
@@ -154,18 +191,37 @@ Run deterministic tests with:
 ./gradlew :newpipe-KMP:desktopTest
 ```
 
+Compile the sample targets with:
+
+```shell
+./gradlew :androidApp:assembleDebug :sampleApp:compileKotlinDesktop :sampleApp:compileKotlinWasmJs
+./gradlew :sampleApp:compileKotlinIosSimulatorArm64
+```
+
+Create the browser bundle with `./gradlew :sampleApp:wasmJsBrowserDevelopmentWebpack`.
+
 Run opt-in live service smoke tests with:
 
 ```shell
 ./gradlew :newpipe-KMP:desktopTest -Dnewpipe.liveTests=true
 ```
 
+Live tests check search, pagination, suggestions, and audio URLs for both services, plus
+YouTube video URLs. YouTube may return HLS
+instead of a progressive MP4, so the video smoke test accepts a reachable HLS manifest as
+the fallback while still checking video-only streams and validating progressive MP4 files
+when supplied. Live tests are reported as skipped unless explicitly enabled.
+
+Publishing a GitHub release runs the existing Publish workflow. Maven Central deployments
+are released automatically after validation, and the publishing task waits for the
+deployment to reach `PUBLISHED`.
+
 ---
 
 ## 📦 Module Info
 - **Forked by**: [@yushosei](https://github.com/yushosei)
 - **Migration base**: `NewPipeExtractor v0.24.5`
-- **Library version**: `1.3.0`
+- **Library version**: `2.0.0`
 
 ---
 

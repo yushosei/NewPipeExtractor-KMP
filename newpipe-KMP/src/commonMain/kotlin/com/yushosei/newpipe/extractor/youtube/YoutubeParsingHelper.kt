@@ -489,21 +489,22 @@ internal object YoutubeParsingHelper {
         if (clientVersionExtracted) {
             return
         }
-        val url = "https://www.youtube.com/sw.js"
+        val url = "https://www.youtube.com/sw.js_data"
         val headers = getOriginReferrerHeaders("https://www.youtube.com")
         val response = NewPipe.downloader.get(url, headers).responseBody()
-        try {
-            clientVersion = Utils.getStringResultFromRegexArray(
-                response,
-                INNERTUBE_CONTEXT_CLIENT_VERSION_REGEXES, 1
-            )
-        } catch (e: RegexException) {
-            throw ParsingException(
-                "Could not extract YouTube WEB InnerTube client version "
-                        + "from sw.js", e
-            )
-        }
+        clientVersion = extractClientVersionFromServiceWorkerData(response)
         clientVersionExtracted = true
+    }
+
+    internal fun extractClientVersionFromServiceWorkerData(response: String): String {
+        val data = try {
+            JsonParser.array().from(response.removePrefix(")]}'"))
+        } catch (e: JsonParserException) {
+            throw ParsingException("Could not parse YouTube service worker data", e)
+        }
+        return data.getArray(0).getArray(2).getArray(0).getArray(0).getString(16)
+            ?.takeIf { it.isNotBlank() }
+            ?: throw ParsingException("YouTube service worker data has no WEB client version")
     }
 
 
@@ -589,14 +590,20 @@ internal object YoutubeParsingHelper {
         // Always extract the latest client version, by trying first to extract it from the
         // JavaScript service worker, then from HTML search results page as a fallback, to prevent
         // fingerprinting based on the client version used
-        try {
-            extractClientVersionFromSwJs()
-        } catch (e: Exception) {
-            extractClientVersionFromHtmlSearchResultsPage()
-        }
-
-        if (clientVersionExtracted) {
-            return clientVersion
+        for (extractVersion in listOf<suspend () -> Unit>(
+            ::extractClientVersionFromSwJs,
+            ::extractClientVersionFromHtmlSearchResultsPage
+        )) {
+            try {
+                extractVersion()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Try the next source before validating the hardcoded fallback.
+            }
+            if (clientVersionExtracted) {
+                return clientVersion
+            }
         }
 
         // Fallback to the hardcoded one if it is valid
@@ -629,6 +636,7 @@ internal object YoutubeParsingHelper {
     fun resetClientVersion() {
         clientVersion = null
         clientVersionExtracted = false
+        _isHardcodedClientVersionValid = null
     }
 
     /**

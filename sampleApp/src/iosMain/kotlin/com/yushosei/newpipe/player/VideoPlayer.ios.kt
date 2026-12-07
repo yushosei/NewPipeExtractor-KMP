@@ -2,7 +2,7 @@ package com.yushosei.newpipe.player
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.interop.UIKitView
+import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.AVFoundation.AVLayerVideoGravityResizeAspect
 import platform.AVFoundation.AVPlayer
@@ -40,7 +40,6 @@ actual fun VideoPlayer(
     val iosController = controller as MediaPlayerControllerImpl
     UIKitView(
         factory = { PlayerContainerView(iosController.player) },
-        modifier = modifier,
-        interactive = true
+        modifier = modifier
     )
 }

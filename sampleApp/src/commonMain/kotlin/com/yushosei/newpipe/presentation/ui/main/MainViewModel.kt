@@ -12,6 +12,7 @@ import com.yushosei.newpipe.player.MediaPlayerListener
 import com.yushosei.newpipe.player.MediaType
 import com.yushosei.newpipe.util.ExtractorHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -57,6 +58,7 @@ open class SearchUiState {
     object Error : SearchUiState()
 }
 
+@OptIn(FlowPreview::class)
 class SearchViewModel constructor(
     private val mediaPlayerController: MediaPlayerController,
 ) : ViewModel() {

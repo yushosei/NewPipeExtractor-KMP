@@ -1,16 +1,17 @@
-import com.vanniktech.maven.publish.SonatypeHost
+import com.vanniktech.maven.publish.DeploymentValidation
 import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidKotlinMultiplatformLibrary)
     alias(libs.plugins.kotlinx.serialization)
-    id("com.vanniktech.maven.publish") version "0.30.0"
+    id("com.vanniktech.maven.publish") version "0.37.0"
 }
 
 group = "io.github.yushosei"
-version = "1.3.0"
+version = "2.0.0"
 
 tasks.withType<Test>().configureEach {
     systemProperty(
@@ -20,15 +21,14 @@ tasks.withType<Test>().configureEach {
 }
 
 mavenPublishing {
-    publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL)
-    // publishToMavenCentral(SonatypeHost.S01)
+    publishToMavenCentral(automaticRelease = true, validateDeployment = DeploymentValidation.PUBLISHED)
     signAllPublications()
 
     coordinates(group.toString(), "newpipe-extractor-kmp", version.toString())
 
     pom {
         name.set("NewPipeExtractor-KMP")
-        description.set("A Kotlin Multiplatform-compatible library adapted from NewPipeExtractor for extracting YouTube videos and comments in Compose Multiplatform projects.")
+        description.set("YouTube and SoundCloud media extraction for Kotlin Multiplatform applications, adapted from NewPipeExtractor.")
         inceptionYear.set("2025")
         url.set("https://github.com/yushosei/NewPipeExtractor-KMP")
 
@@ -66,17 +66,19 @@ kotlin {
 // See: https://kotlinlang.org/docs/multiplatform-discover-project.html#targets
     //explicitApi()
 
-    androidLibrary {
-        namespace = "com.yushosei.newpipe"
-        compileSdk = 35
-        minSdk = 24
+    jvmToolchain(17)
 
-        withHostTestBuilder {
+    android {
+        namespace = "com.yushosei.newpipe.extractor"
+        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        minSdk = libs.versions.android.minSdk.get().toInt()
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
         }
 
-        withDeviceTestBuilder {
-            sourceSetTreeName = "test"
-        }.configure {
+        withHostTest {}
+
+        withDeviceTest {
             instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         }
     }
@@ -161,13 +163,13 @@ kotlin {
             }
         }
 
-        val desktopMain by getting {
+        getByName("desktopMain") {
             dependencies {
                 implementation(libs.ktor.client.cio)
             }
         }
 
-        val wasmJsMain by getting {
+        getByName("wasmJsMain") {
             dependencies {
                 implementation(libs.ktor.client.js)
             }

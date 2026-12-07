@@ -29,4 +29,5 @@ dependencyResolutionManagement {
 }
 
 include(":sampleApp")
+include(":androidApp")
 include(":newpipe-KMP")

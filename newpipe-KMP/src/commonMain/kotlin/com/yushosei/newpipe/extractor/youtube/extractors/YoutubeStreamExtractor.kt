@@ -48,9 +48,7 @@ import com.yushosei.newpipe.extractor.utils.Utils
 import com.yushosei.newpipe.extractor.youtube.ItagItem
 import com.yushosei.newpipe.extractor.youtube.ItagItem.ItagType
 import com.yushosei.newpipe.extractor.youtube.PoTokenProvider
-import com.yushosei.newpipe.extractor.youtube.PoTokenResult
 import com.yushosei.newpipe.extractor.youtube.YoutubeJavaScriptPlayerManager.deobfuscateSignature
-import com.yushosei.newpipe.extractor.youtube.YoutubeJavaScriptPlayerManager.getSignatureTimestamp
 import com.yushosei.newpipe.extractor.youtube.YoutubeJavaScriptPlayerManager.getUrlWithThrottlingParameterDeobfuscated
 import com.yushosei.newpipe.extractor.youtube.YoutubeMetaInfoHelper
 import com.yushosei.newpipe.extractor.youtube.YoutubeParsingHelper
@@ -73,11 +71,6 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
     private var nextResponse: JsonObject? = null
 
     private var visionOsStreamingData: JsonObject? = null
-    private var iosStreamingData: JsonObject? = null
-
-    private var androidStreamingData: JsonObject? = null
-
-    private var html5StreamingData: JsonObject? = null
 
     private var videoPrimaryInfoRenderer: JsonObject? = null
         /*//////////////////////////////////////////////////////////////////////////
@@ -98,20 +91,7 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
 
     // We need to store the contentPlaybackNonces because we need to append them to videoplayback
     // URLs (with the cpn parameter).
-    // Also because a nonce should be unique, it should be different between clients used, so
-    // a different string is used for each client.
     private var visionOsCpn: String? = null
-    private var iosCpn: String? = null
-    private var androidCpn: String? = null
-    private var html5Cpn: String? = null
-
-
-    private var html5StreamingUrlsPoToken: String? = null
-
-    private var androidStreamingUrlsPoToken: String? = null
-
-    private var iosStreamingUrlsPoToken: String? = null
-
 
     override val name: String?
         get() {
@@ -181,14 +161,11 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
                 return duration!!.toLong()
             } catch (e: Exception) {
                 val fallbackStreamingData = listOfNotNull(
-                    androidStreamingData,
-                    iosStreamingData,
-                    html5StreamingData
+                    visionOsStreamingData
                 )
                 return getDurationFromFirstAdaptiveFormat(fallbackStreamingData).toLong()
             }
         }
-
 
     private fun getDurationFromFirstAdaptiveFormat(streamingDatas: List<JsonObject>): Int {
         for (streamingData in streamingDatas) {
@@ -208,7 +185,6 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
 
         throw ParsingException("Could not get duration")
     }
-
 
     /**
      * Attempts to parse (and return) the offset to start playing the video from.
@@ -243,39 +219,16 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
             return uploaderName!!
         }
 
-
     override val dashMpdUrl: String
         get() {
             assertPageFetched()
-
-            // There is no DASH manifest available with the iOS client
-            return getManifestUrl(
-                "dash",
-                listOf(
-                    Pair(androidStreamingData, androidStreamingUrlsPoToken),
-                    Pair(html5StreamingData, html5StreamingUrlsPoToken)
-                ),  // Return version 7 of the DASH manifest, which is the latest one, reducing
-                // manifest size and allowing playback with some DASH players
-                "mpd_version=7"
-            )
+            return ""
         }
 
     override val hlsUrl: String
         get() {
             assertPageFetched()
-
-            // Prefer an Apple client because its HLS manifest separates audio and video on live
-            // streams and is also available for regular videos.
-            return getManifestUrl(
-                "hls",
-                listOf(
-                    Pair(visionOsStreamingData, null),
-                    Pair(iosStreamingData, iosStreamingUrlsPoToken),
-                    Pair(androidStreamingData, androidStreamingUrlsPoToken),
-                    Pair(html5StreamingData, html5StreamingUrlsPoToken)
-                ),
-                ""
-            )
+            return visionOsStreamingData?.getString("hlsManifestUrl", "").orEmpty()
         }
 
     override suspend fun audioStreams(): List<AudioStream> {
@@ -336,34 +289,14 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
             }
         }
 
-
     override suspend fun onFetchPage(downloader: Downloader) {
         val videoId = id ?: throw ParsingException("Video ID is null")
 
         val localization = extractorLocalization
         val contentCountry = extractorContentCountry
 
-        val poTokenproviderInstance = poTokenProvider
-        val noPoTokenProviderSet = poTokenproviderInstance == null
-
-        val androidPoTokenResult = if (noPoTokenProviderSet)
-            null
-        else
-            poTokenproviderInstance?.getAndroidClientPoToken(videoId)
-
-        fetchAndroidClient(localization, contentCountry, videoId, androidPoTokenResult)
-
-        setStreamType()
-
-        if (fetchIosClient) {
-            val iosPoTokenResult = if (noPoTokenProviderSet)
-                null
-            else
-                poTokenproviderInstance?.getIosClientPoToken(videoId)
-            fetchIosClient(localization, contentCountry, videoId, iosPoTokenResult)
-        }
-
         fetchVisionOsClient(localization, contentCountry, videoId)
+        setStreamType()
 
         fetchWebClientMetadata(localization, contentCountry, videoId)
 
@@ -378,226 +311,23 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
         nextResponse = getJsonPostResponse(NEXT, nextBody, localization)
     }
 
-
-    private suspend fun fetchHtml5Client(
-        localization: Localization,
-        contentCountry: ContentCountry,
-        videoId: String,
-        poTokenProviderInstance: PoTokenProvider?,
-        noPoTokenProviderSet2: Boolean
-    ) {
-        html5Cpn = generateContentPlaybackNonce()
-
-        // Suppress NPE warning as nullability is already checked before and passed with
-        // noPoTokenProviderSet
-        val noPoTokenProviderSet = noPoTokenProviderSet2 && poTokenProviderInstance == null
-
-        val webPoTokenResult = if (noPoTokenProviderSet)
-            null
-        else
-            poTokenProviderInstance!!.getWebClientPoToken(videoId)
-        val webPlayerResponse: JsonObject
-        if (noPoTokenProviderSet || webPoTokenResult == null) {
-            webPlayerResponse = YoutubeStreamHelper.getWebMetadataPlayerResponse(
-                localization, contentCountry, videoId
-            )
-
-            throwExceptionIfPlayerResponseNotValid(webPlayerResponse, videoId)
-
-            // Save the webPlayerResponse into playerResponse in the case the video cannot be
-            // played, so some metadata can be retrieved
-            playerResponse = webPlayerResponse
-
-            // The microformat JSON object of the content is only returned on the WEB client,
-            // so we need to store it instead of getting it directly from the playerResponse
-            playerMicroFormatRenderer = playerResponse!!.getObject("microformat")
-                .getObject("playerMicroformatRenderer")
-
-            val playabilityStatus = webPlayerResponse.getObject(PLAYABILITY_STATUS)
-
-            if (isVideoAgeRestricted(playabilityStatus)) {
-                fetchHtml5EmbedClient(
-                    localization, contentCountry, videoId,
-                    if (noPoTokenProviderSet)
-                        null
-                    else
-                        poTokenProviderInstance!!.getWebEmbedClientPoToken(videoId)
-                )
-            } else {
-                checkPlayabilityStatus(playabilityStatus)
-
-                val tvHtml5PlayerResponse =
-                    YoutubeStreamHelper.getTvHtml5PlayerResponse(
-                        localization, contentCountry, videoId, html5Cpn,
-                        getSignatureTimestamp(videoId)!!
-                    )
-
-                if (isPlayerResponseNotValid(tvHtml5PlayerResponse, videoId)) {
-                    throw ExtractionException("TVHTML5 player response is not valid")
-                }
-
-                html5StreamingData = tvHtml5PlayerResponse.getObject(STREAMING_DATA)
-                playerCaptionsTracklistRenderer = tvHtml5PlayerResponse.getObject(CAPTIONS)
-                    .getObject(PLAYER_CAPTIONS_TRACKLIST_RENDERER)
-            }
-        } else {
-            webPlayerResponse = YoutubeStreamHelper.getWebFullPlayerResponse(
-                localization, contentCountry, videoId, html5Cpn, webPoTokenResult,
-                getSignatureTimestamp(videoId)!!
-            )
-
-            throwExceptionIfPlayerResponseNotValid(webPlayerResponse, videoId)
-
-            // Save the webPlayerResponse into playerResponse in the case the video cannot be
-            // played, so some metadata can be retrieved
-            playerResponse = webPlayerResponse
-
-            // The microformat JSON object of the content is only returned on the WEB client,
-            // so we need to store it instead of getting it directly from the playerResponse
-            playerMicroFormatRenderer = playerResponse!!.getObject("microformat")
-                .getObject("playerMicroformatRenderer")
-
-            val playabilityStatus = webPlayerResponse.getObject(PLAYABILITY_STATUS)
-
-            if (isVideoAgeRestricted(playabilityStatus)) {
-                fetchHtml5EmbedClient(
-                    localization, contentCountry, videoId,
-                    poTokenProviderInstance!!.getWebEmbedClientPoToken(videoId)
-                )
-            } else {
-                checkPlayabilityStatus(playabilityStatus)
-                html5StreamingData = webPlayerResponse.getObject(STREAMING_DATA)
-                playerCaptionsTracklistRenderer = webPlayerResponse.getObject(CAPTIONS)
-                    .getObject(PLAYER_CAPTIONS_TRACKLIST_RENDERER)
-                html5StreamingUrlsPoToken = webPoTokenResult.streamingDataPoToken
-            }
-        }
-    }
-
-
-    private suspend fun fetchHtml5EmbedClient(
-        localization: Localization,
-        contentCountry: ContentCountry,
-        videoId: String,
-        webEmbedPoTokenResult: PoTokenResult?
-    ) {
-        html5Cpn = generateContentPlaybackNonce()
-
-        val webEmbeddedPlayerResponse =
-            YoutubeStreamHelper.getWebEmbeddedPlayerResponse(
-                localization, contentCountry,
-                videoId, html5Cpn, webEmbedPoTokenResult,
-                getSignatureTimestamp(videoId)!!
-            )
-
-        // Save the webEmbeddedPlayerResponse into playerResponse in the case the video cannot be
-        // played, so some metadata can be retrieved
-        playerResponse = webEmbeddedPlayerResponse
-
-        // Check if the playability status in the player response, if the age-restriction could not
-        // be bypassed, an exception will be thrown
-        checkPlayabilityStatus(webEmbeddedPlayerResponse.getObject(PLAYABILITY_STATUS))
-
-        if (isPlayerResponseNotValid(webEmbeddedPlayerResponse, videoId)) {
-            throw ExtractionException("WEB_EMBEDDED_PLAYER player response is not valid")
-        }
-
-        html5StreamingData = webEmbeddedPlayerResponse.getObject(STREAMING_DATA)
-        playerCaptionsTracklistRenderer = webEmbeddedPlayerResponse.getObject(CAPTIONS)
-            .getObject(PLAYER_CAPTIONS_TRACKLIST_RENDERER)
-        if (webEmbedPoTokenResult != null) {
-            html5StreamingUrlsPoToken = webEmbedPoTokenResult.streamingDataPoToken
-        }
-    }
-
-    private suspend fun fetchAndroidClient(
-        localization: Localization,
-        contentCountry: ContentCountry,
-        videoId: String,
-        androidPoTokenResult: PoTokenResult?
-    ) {
-        androidCpn = generateContentPlaybackNonce()
-        playerResponse = if (androidPoTokenResult == null) {
-            YoutubeStreamHelper.getAndroidReelPlayerResponse(
-                contentCountry, localization, videoId, androidCpn
-            )
-        } else {
-            YoutubeStreamHelper.getAndroidPlayerResponse(
-                contentCountry, localization, videoId, androidCpn,
-                androidPoTokenResult
-            )
-        }
-
-        checkPlayabilityStatus(playerResponse!!.getObject(PLAYABILITY_STATUS))
-        if (isPlayerResponseNotValid(playerResponse!!, videoId)) {
-            throw ExtractionException("ANDROID player response is not valid")
-        }
-
-        androidStreamingData = playerResponse!!.getObject(STREAMING_DATA)
-        playerCaptionsTracklistRenderer = playerResponse!!.getObject(CAPTIONS)
-            .getObject(PLAYER_CAPTIONS_TRACKLIST_RENDERER)
-
-        if (androidPoTokenResult != null) {
-            androidStreamingUrlsPoToken = androidPoTokenResult.streamingDataPoToken
-        }
-    }
-
-    private suspend fun fetchIosClient(
-        localization: Localization,
-        contentCountry: ContentCountry,
-        videoId: String,
-        iosPoTokenResult: PoTokenResult?
-    ) {
-        try {
-            iosCpn = generateContentPlaybackNonce()
-
-            val iosPlayerResponse = YoutubeStreamHelper.getIosPlayerResponse(
-                contentCountry, localization, videoId, iosCpn, iosPoTokenResult
-            )
-
-            if (!isPlayerResponseNotValid(iosPlayerResponse, videoId)) {
-                iosStreamingData = iosPlayerResponse.getObject(STREAMING_DATA)
-
-                if (Utils.isNullOrEmpty(playerCaptionsTracklistRenderer)) {
-                    playerCaptionsTracklistRenderer = iosPlayerResponse.getObject(CAPTIONS)
-                        .getObject(PLAYER_CAPTIONS_TRACKLIST_RENDERER)
-                }
-
-                if (iosPoTokenResult != null) {
-                    iosStreamingUrlsPoToken = iosPoTokenResult.streamingDataPoToken
-                }
-            }
-        } catch (ignored: Exception) {
-            // Ignore exceptions related to IOS client fetch or parsing, as it is not
-            // compulsory to play contents
-        }
-    }
-
     private suspend fun fetchVisionOsClient(
         localization: Localization,
         contentCountry: ContentCountry,
         videoId: String
     ) {
-        try {
-            visionOsCpn = generateContentPlaybackNonce()
-            val visionOsPlayerResponse = YoutubeStreamHelper.getVisionOsPlayerResponse(
-                contentCountry,
-                localization,
-                videoId,
-                visionOsCpn
-            )
-
-            if (!isPlayerResponseNotValid(visionOsPlayerResponse, videoId)) {
-                visionOsStreamingData = visionOsPlayerResponse.getObject(STREAMING_DATA)
-
-                if (Utils.isNullOrEmpty(playerCaptionsTracklistRenderer)) {
-                    playerCaptionsTracklistRenderer = visionOsPlayerResponse.getObject(CAPTIONS)
-                        .getObject(PLAYER_CAPTIONS_TRACKLIST_RENDERER)
-                }
-            }
-        } catch (_: Exception) {
-            // This client is a stream fallback and is not required for metadata extraction.
+        visionOsCpn = generateContentPlaybackNonce()
+        val response = YoutubeStreamHelper.getVisionOsPlayerResponse(
+            contentCountry, localization, videoId, visionOsCpn
+        )
+        checkPlayabilityStatus(response.getObject(PLAYABILITY_STATUS))
+        if (isPlayerResponseNotValid(response, videoId)) {
+            throw ExtractionException("VISIONOS player response is not valid")
         }
+        playerResponse = response
+        visionOsStreamingData = response.getObject(STREAMING_DATA)
+        playerCaptionsTracklistRenderer = response.getObject(CAPTIONS)
+            .getObject(PLAYER_CAPTIONS_TRACKLIST_RENDERER)
     }
 
     private suspend fun fetchWebClientMetadata(
@@ -623,7 +353,6 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
         }
     }
 
-
     private fun getVideoSecondaryInfoRenderer(): JsonObject {
         if (videoSecondaryInfoRenderer != null) {
             return videoSecondaryInfoRenderer!!
@@ -632,7 +361,6 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
         videoSecondaryInfoRenderer = getVideoInfoRenderer("videoSecondaryInfoRenderer")
         return videoSecondaryInfoRenderer!!
     }
-
 
     private fun getVideoInfoRenderer(videoRendererName: String): JsonObject {
         return nextResponse!!.getObject("contents")
@@ -646,7 +374,6 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
             ?: JsonObject()
     }
 
-
     private suspend fun <T : Stream> getItags(
         streamingDataKey: String,
         itagTypeWanted: ItagType,
@@ -657,26 +384,14 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
             val videoId = id ?: throw ParsingException("Video ID is null")
             val streamList = mutableListOf<T>()
 
-            listOf(
-                Pair(html5StreamingData, Pair(html5Cpn, html5StreamingUrlsPoToken)),
-                Pair(androidStreamingData, Pair(androidCpn, androidStreamingUrlsPoToken)),
-                Pair(visionOsStreamingData, Pair(visionOsCpn, null)),
-                Pair(iosStreamingData, Pair(iosCpn, iosStreamingUrlsPoToken))
-            ).flatMap { pair ->
-                val streamingData = pair.first
-                val context = pair.second
-                val cpn = context.first
-                val poToken = context.second
-
-                getStreamsFromStreamingDataKey(
-                    videoId,
-                    streamingData,
-                    streamingDataKey,
-                    itagTypeWanted,
-                    cpn,
-                    poToken
-                )
-            }.map(streamBuilderHelper)
+            getStreamsFromStreamingDataKey(
+                videoId,
+                visionOsStreamingData,
+                streamingDataKey,
+                itagTypeWanted,
+                visionOsCpn,
+                null
+            ).map(streamBuilderHelper)
                 .forEach { stream ->
                     if (!Stream.containSimilarStream(stream, streamList)) {
                         streamList.add(stream)
@@ -733,7 +448,6 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
 
         builder.build()
     }
-
 
     /**
      * Get the stream builder helper which will be used to build [VideoStream]s in
@@ -801,7 +515,6 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
                 }
             }
     }
-
 
     private suspend fun buildAndAddItagInfoToList(
         videoId: String,
@@ -929,7 +642,6 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
         return itagInfo
     }
 
-
     /**
      * {@inheritDoc}
      * Should return a list of Frameset object that contains preview of stream frames
@@ -970,39 +682,7 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
         )
 
     companion object {
-        private var poTokenProvider: PoTokenProvider? = null
-        private var fetchIosClient = false
 
-        private fun getManifestUrl(
-            manifestType: String,
-            streamingDataObjects: List<Pair<JsonObject?, String?>>,
-            partToAppendToManifestUrlEnd: String
-        ): String {
-            val manifestKey = manifestType + "ManifestUrl"
-
-            for (streamingDataObj in streamingDataObjects) {
-                if (streamingDataObj.first != null) {
-                    val manifestUrl = streamingDataObj.first!!.getString(manifestKey)
-                    if (Utils.isNullOrEmpty(manifestUrl)) {
-                        continue
-                    }
-
-                    // If poToken is not null, add it to manifest URL
-                    return if (streamingDataObj.second == null) {
-                        "$manifestUrl?$partToAppendToManifestUrlEnd"
-                    } else {
-                        (manifestUrl + "?pot=" + streamingDataObj.second + "&"
-                                + partToAppendToManifestUrlEnd)
-                    }
-                }
-            }
-
-            return ""
-        }
-
-        /*//////////////////////////////////////////////////////////////////////////
-    // Fetch page
-    ////////////////////////////////////////////////////////////////////////// */
         private const val FORMATS = "formats"
         private const val ADAPTIVE_FORMATS = "adaptiveFormats"
         private const val STREAMING_DATA = "streamingData"
@@ -1013,7 +693,6 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
         private const val CAPTIONS = "captions"
         private const val PLAYABILITY_STATUS = "playabilityStatus"
 
-
         private fun checkPlayabilityStatus(playabilityStatus: JsonObject) {
             val status = playabilityStatus.getString("status")
             if (status == null || status.equals("ok", ignoreCase = true)) {
@@ -1023,12 +702,13 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
             val reason = playabilityStatus.getString("reason")
 
             if (status.equals("login_required", ignoreCase = true)) {
-                if (reason == null) {
-                    val message = playabilityStatus.getArray("messages").getString(0)
-                    if (message != null && message.contains("private")) {
-                        throw PrivateContentException("This video is private")
-                    }
-                } else if (reason.contains("age")) {
+                val privateMessage = playabilityStatus.getArray("messages")
+                    .filterIsInstance<String>()
+                    .any { it.contains("private", ignoreCase = true) }
+                if (privateMessage || reason?.contains("private", ignoreCase = true) == true) {
+                    throw PrivateContentException("This video is private")
+                }
+                if (reason?.contains("age") == true) {
                     throw AgeRestrictedContentException(
                         "This age-restricted video cannot be watched anonymously"
                     )
@@ -1082,22 +762,6 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
             throw ContentNotAvailableException("Got error: \"$reason\"")
         }
 
-
-        private fun throwExceptionIfPlayerResponseNotValid(
-            webPlayerResponse: JsonObject,
-            videoId: String
-        ) {
-            if (isPlayerResponseNotValid(webPlayerResponse, videoId)) {
-                // Check the playability status, as private and deleted videos and invalid video
-                // IDs do not return the ID provided in the player response
-                // When the requested video is playable and a different video ID is returned, it
-                // has the OK playability status, meaning the ExtractionException after this check
-                // will be thrown
-                checkPlayabilityStatus(webPlayerResponse.getObject(PLAYABILITY_STATUS))
-                throw ExtractionException("WEB player response is not valid")
-            }
-        }
-
         /**
          * Checks whether a player response is invalid.
          *
@@ -1139,66 +803,14 @@ internal class YoutubeStreamExtractor(service: StreamingService, linkHandler: Li
                 .getString("videoId")
         }
 
-        private fun isVideoAgeRestricted(playabilityStatus: JsonObject): Boolean {
-            // This is language dependent
-            return "login_required".equals(playabilityStatus.getString("status"), ignoreCase = true)
-                    && playabilityStatus.getString("reason", "")
-                .contains("age")
-        }
+        /** Retained for source compatibility; the visionOS client does not use poTokens. */
+        @Deprecated("The visionOS client does not use poTokens")
+        @Suppress("UNUSED_PARAMETER")
+        fun setPoTokenProvider(poTokenProvider: PoTokenProvider?) = Unit
 
-
-        /**
-         * Set the [PoTokenProvider] instance to be used for fetching `poToken`s.
-         *
-         *
-         *
-         * This method allows setting an implementation of [PoTokenProvider] which will be used
-         * to obtain poTokens required for YouTube player requests and streaming URLs. These tokens
-         * are used by YouTube to verify the integrity of the user's device or browser and are required
-         * for playback with several clients.
-         *
-         *
-         *
-         *
-         * Without a [PoTokenProvider], the extractor makes its best effort to fetch as many
-         * streams as possible, but without `poToken`s, some formats may be not available or
-         * fetching may be slower due to additional requests done to get streams.
-         *
-         *
-         *
-         *
-         * Note that any provider change will be only applied on the next [.fetchPage] request.
-         *
-         *
-         * @param poTokenProvider the [PoTokenProvider] instance to set, which can be null to
-         * remove a provider already passed
-         * @see PoTokenProvider
-         */
-        @Suppress("unused")
-        fun setPoTokenProvider(poTokenProvider: PoTokenProvider?) {
-            Companion.poTokenProvider = poTokenProvider
-        }
-
-        /**
-         * Set whether to fetch the iOS player responses.
-         *
-         *
-         *
-         * This method allows fetching the iOS player response, which can be useful in scenarios where
-         * streams from the iOS player response are needed, especially HLS manifests.
-         *
-         *
-         *
-         *
-         * Note that at the time of writing, YouTube is rolling out a `poToken` requirement on
-         * this client, formats from HLS manifests do not seem to be affected.
-         *
-         *
-         * @param fetchIosClient whether to fetch the iOS client
-         */
-        @Suppress("unused")
-        fun setFetchIosClient(fetchIosClient: Boolean) {
-            Companion.fetchIosClient = fetchIosClient
-        }
+        /** Retained for source compatibility; HLS is now fetched with the visionOS client. */
+        @Deprecated("The legacy IOS client is no longer supported")
+        @Suppress("UNUSED_PARAMETER")
+        fun setFetchIosClient(fetchIosClient: Boolean) = Unit
     }
 }
