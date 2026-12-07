@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.testing.Test
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -9,6 +10,11 @@ plugins {
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.composeHotReload)
     alias(libs.plugins.kotlinx.serialization)
+}
+
+tasks.withType<Test>().configureEach {
+    systemProperty("newpipe.expectedVersion", libs.versions.newpipe.get())
+    systemProperty("newpipe.liveTests", providers.systemProperty("newpipe.liveTests").orElse("false").get())
 }
 
 kotlin {
@@ -53,6 +59,12 @@ kotlin {
     }
 
     sourceSets {
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
+        }
+        // Exercise the same public service smoke tests against the published dependency.
+        getByName("desktopTest").kotlin.srcDir(rootProject.file("newpipe-KMP/src/desktopTest/kotlin"))
+
         androidMain.dependencies {
             implementation(libs.androidx.media3.exoplayer)
             implementation(libs.androidx.media3.exoplayer.hls)
@@ -72,7 +84,7 @@ kotlin {
             implementation(libs.androidx.lifecycle.runtime.compose)
             implementation(libs.kotlinx.serialization.json)
 
-            implementation(project(":newpipe-KMP"))
+            implementation(libs.newpipe.extractor)
 
             implementation(libs.koin.core)
             implementation(libs.koin.compose)

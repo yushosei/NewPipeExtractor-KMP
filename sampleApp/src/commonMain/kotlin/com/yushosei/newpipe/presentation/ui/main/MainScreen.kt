@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +51,8 @@ import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -85,7 +88,8 @@ fun MainScreen(
     listState: LazyListState = rememberLazyListState(),
 ) {
     val searchBarHideThreshold = 1
-    val searchBarHeight = 200.dp
+    var searchBarHeightPixels by remember { mutableStateOf(0) }
+    val searchBarHeight = with(LocalDensity.current) { searchBarHeightPixels.toDp() }
     val searchBarVisibility = remember { Animatable(0f) }
     val suggestions by viewModel.suggestions.collectAsState()
     val result by viewModel.result.collectAsState()
@@ -158,6 +162,7 @@ fun MainScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 state = listState,
+                contentPadding = PaddingValues(top = searchBarHeight),
             ) {
                 val items = result.mapNotNull { item ->
                     if (item is StreamInfoItem)
@@ -173,10 +178,12 @@ fun MainScreen(
 
             SearchAppBar(
                 modifier = Modifier
+                    .onSizeChanged { searchBarHeightPixels = it.height }
                     .graphicsLayer {
                         alpha = 1 - searchBarVisibility.value
-                        translationY = searchBarHeight.value * (-searchBarVisibility.value)
-                    },
+                        translationY = searchBarHeightPixels * (-searchBarVisibility.value)
+                    }
+                    .background(MaterialTheme.colorScheme.background),
                 onQueryChange = { viewModel.handleAction(SearchAction.QueryChange(it)) },
                 onSearch = { viewModel.handleAction(SearchAction.Search) },
                 suggestions = suggestions,

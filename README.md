@@ -30,6 +30,10 @@ core library's deprecated `macosX64` target, which Kotlin 2.5 rejects.
 - `androidApp` is the Android launcher, application configuration, and resources. This uses
   AGP 9's built-in Kotlin support; the shared modules use the Android-KMP library plugin.
 
+The sample resolves `io.github.yushosei:newpipe-extractor-kmp:2.0.0` from Maven Central.
+Its desktop tests verify the loaded JAR's published version and reuse the public service
+smoke tests. Run them with `./gradlew :sampleApp:desktopTest -Dnewpipe.liveTests=true`.
+
 Build the Android sample with `./gradlew :androidApp:assembleDebug` and run the desktop sample
 with `./gradlew :sampleApp:run`. Use a compatible Xcode installation for Apple targets;
 the [Kotlin compatibility table](https://kotlinlang.org/docs/multiplatform/multiplatform-compatibility-guide.html)
